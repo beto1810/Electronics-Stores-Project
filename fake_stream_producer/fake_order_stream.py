@@ -1,6 +1,8 @@
 import json
 import time
 import random
+import uuid
+from datetime import datetime
 from unicodedata import category
 from faker import Faker
 from confluent_kafka import Producer
@@ -17,6 +19,9 @@ faker = Faker()
 # Track order counters per date
 order_counters = {}
 
+
+RATE_PER_SEC = 50
+BATCH = 100
 
 def list_products():
     db_config = load_config('postgresql')
@@ -69,9 +74,7 @@ def order_items(order_id: str):
 
 
 def generate_fake_data():
-
-
-    order_date = faker.date_time_between(start_date='-1y', end_date='now')
+    order_date = faker.date_time_this_month()
     date_str = order_date.strftime("%Y%m%d")
 
     # Increment or reset counter for this date
@@ -82,8 +85,11 @@ def generate_fake_data():
 
     seq_num = order_counters[date_str]
 
-
-    order_id = "ORD" + order_date.strftime("%Y%m%d") + "-" + str(seq_num)
+    # Generate unique order ID with timestamp and random component to prevent duplicates
+    # This ensures uniqueness even when the stream is restarted
+    timestamp_ms = int(datetime.now().timestamp() * 1000)
+    random_suffix = str(uuid.uuid4())[:8]  # First 8 characters of UUID
+    order_id = f"ORD{date_str}-{seq_num}-{timestamp_ms}-{random_suffix}"
     order_detail = order_items(order_id)
     total_amount = sum(item["price"] * item["quantity"] for item in order_detail)
 
@@ -99,137 +105,95 @@ def generate_fake_data():
 orders_topic = "orders_stream"
 order_items_topic = "order_items_stream"
 
-Batch_size = 100
+order_minio_topic = "order_minio_stream"
+order_item_minio_topic = "order_item_minio_stream"
 
+
+def delivery_report(err, msg):
+    if err:
+        print("Delivery failed:", err)
+    else:
+       print("Delivered to", msg.topic(), msg.partition(), msg.offset())
 
 def producer_stream():
     producer = Producer({"bootstrap.servers": "localhost:9094"})
-    while True:
-        try:
-            message = generate_fake_data()
-            # orders_message = {
-            #     "order_id": message["order_id"],
-            #     "user_id": message["user_id"],
-            #     "store_id": message["store_id"],
-            #     "total_amount": message["total_amount"],
-            #     "order_date": message["created_at"]
-            # }
-            orders_message = {
-                "schema": {
-                    "type": "struct",
-                    "fields": [
-                        {"field": "order_id", "type": "string"},
-                        {"field": "user_id", "type": "int32"},
-                        {"field": "store_id", "type": "int32"},
-                        {"field": "total_amount", "type": "float"},
-                        {"field": "order_date", "type": "string"}
-                    ],
-                    "optional": False,
-                    "name": "orders"
-                },
-                "payload": {
-                    "order_id": message["order_id"],
-                    "user_id": message["user_id"],
-                    "store_id": message["store_id"],
-                    "total_amount": message["total_amount"],
-                    "order_date": message["created_at"]
-                }
-                }
-            producer.produce(orders_topic, json.dumps(orders_message,default=str))
-            for item in message["order_detail"]:
+    interval = 1 / RATE_PER_SEC
+    batch_count = 0
+    batch_start_time = time.time()
+    try:
+        while True:
+            try:
+                for _ in range(BATCH):
+                    batch_count += 1
+                    message = generate_fake_data()
 
-                order_item_message = {
+                    orders_message = {
                         "schema": {
                             "type": "struct",
                             "fields": [
-                                {"field": "order_item_id", "type": "string"},
                                 {"field": "order_id", "type": "string"},
-                                {"field": "product_id", "type": "int32"},
-                                {"field": "quantity", "type": "int32"},
-                                {"field": "price", "type": "float"}
+                                {"field": "user_id", "type": "int32"},
+                                {"field": "store_id", "type": "int32"},
+                                {"field": "total_amount", "type": "float"},
+                                {"field": "order_date", "type": "string"}
                             ],
                             "optional": False,
-                            "name": "order_items"
+                            "name": "orders"
                         },
                         "payload": {
-                            "order_item_id": item["order_item_id"],
                             "order_id": message["order_id"],
-                            "product_id": item["product_id"],
-                            "quantity": item["quantity"],
-                            "price": item["price"]
+                            "user_id": message["user_id"],
+                            "store_id": message["store_id"],
+                            "total_amount": message["total_amount"],
+                            "order_date": message["created_at"]
                         }
-                    }
-                # order_item_message = {
-                #     "order_item_id": item["order_item_id"],
-                #     "order_id": message["order_id"],
-                #     "product_id": item["product_id"],
-                #     "quantity": item["quantity"],
-                #     "price": item["price"]
-                # }
-                producer.produce(order_items_topic, json.dumps(order_item_message,default=str))
+                        }
 
 
-            producer.flush()
-            time.sleep(1)
+                    producer.produce(orders_topic, json.dumps(orders_message,default=str),callback=delivery_report)
+                    producer.produce(order_minio_topic, json.dumps(orders_message,default=str),callback=delivery_report)
+                    for item in message["order_detail"]:
 
-        except Exception as e:
-            logger.error("Failed to produce message: %s", e)
-            time.sleep(1)
+                        order_item_message = {
+                                "schema": {
+                                    "type": "struct",
+                                    "fields": [
+                                        {"field": "order_item_id", "type": "string"},
+                                        {"field": "order_id", "type": "string"},
+                                        {"field": "product_id", "type": "int32"},
+                                        {"field": "quantity", "type": "int32"},
+                                        {"field": "price", "type": "float"}
+                                    ],
+                                    "optional": False,
+                                    "name": "order_items"
+                                },
+                                "payload": {
+                                    "order_item_id": item["order_item_id"],
+                                    "order_id": message["order_id"],
+                                    "product_id": item["product_id"],
+                                    "quantity": item["quantity"],
+                                    "price": item["price"]
+                                }
+                            }
+
+                        producer.produce(order_items_topic, json.dumps(order_item_message,default=str),callback=delivery_report)
+                        producer.produce(order_item_minio_topic, json.dumps(order_item_message,default=str),callback=delivery_report)
+
+                elapsed = time.time() - batch_start_time
+                sleep_time = max(0, interval * batch_count - elapsed)
+                time.sleep(sleep_time)
+                producer.flush()
+                time.sleep(1)
+
+            except Exception as e:
+                logger.error("Failed to produce message: %s", e)
+                time.sleep(1)
+    except KeyboardInterrupt:
+        logger.info("Stopping producer...")
+    finally:
+        producer.flush()
+        logger.info("Kafka Producer closed.")
+
 
 producer_stream()
 
-# producer = Producer({"bootstrap.servers": "localhost:9094"})
-# record_order = {
-#     "schema": {
-#         "type": "struct",
-#         "fields": [
-#             {"field": "order_id", "type": "string"},
-#             {"field": "user_id", "type": "int32"},
-#             {"field": "store_id", "type": "int32"},
-#             {"field": "total_amount", "type": "float"},
-#             {"field": "order_date", "type": "string"}
-#         ],
-#         "optional": False,
-#         "name": "orders"
-#     },
-#     "payload": {
-#         "order_id": "ORD20251003-1",
-#         "user_id": 1,
-#         "store_id": 1,
-#         "total_amount": 100000.18,
-#         "order_date": "2025-10-02T20:30:00"
-#     }
-# }
-# record_items = {
-#     "schema": {
-#         "type": "struct",
-#         "fields": [
-#             {"field": "order_item_id", "type": "string"},
-#             {"field": "order_id", "type": "string"},
-#             {"field": "product_id", "type": "int32"},
-#             {"field": "quantity", "type": "int32"},
-#             {"field": "price", "type": "float"}
-#         ],
-#         "optional": False,
-#         "name": "order_items"
-#     },
-#     "payload": {
-#         "order_item_id": "ORD20251003-1-1",
-#         "order_id": "ORD20251003-1",
-#         "product_id": 1,
-#         "quantity": 3,
-#         "price": 100000.18
-#     }
-# }
-# producer.produce(
-#     topic="orders_stream",
-#     value=json.dumps(record_order).encode("utf-8")  # encode JSON to bytes
-    # )
-
-    # producer.produce(
-    #     topic="order_items_stream",
-    #     value=json.dumps(record_items).encode("utf-8")  # encode JSON to bytes
-    # )
-
-    # producer.flush()
-    # print("Record sent successfully!")

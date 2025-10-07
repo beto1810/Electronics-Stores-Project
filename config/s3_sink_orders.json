@@ -4,7 +4,7 @@
     "connector.class": "io.confluent.connect.s3.S3SinkConnector",
     "tasks.max": "2",
 
-    "topics": "orders_stream,order_items_stream",
+    "topics": "order_minio_stream,order_item_minio_stream",
 
     "s3.bucket.name": "electrical-warehouse",
     "s3.part.size": 5242880,
