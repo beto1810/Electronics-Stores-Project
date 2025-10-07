@@ -14,5 +14,6 @@ dependencies = [
     "psycopg>=3.2.10",
     "psycopg2>=2.9.10",
     "pyarrow>=21.0.0",
+    "pyspark>=3.5.0",
     "python-dotenv>=1.1.1",
 ]

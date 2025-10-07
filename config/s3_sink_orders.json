@@ -4,7 +4,7 @@
     "connector.class": "io.confluent.connect.s3.S3SinkConnector",
     "tasks.max": "2",
 
-    "topics": "order_minio_stream,order_item_minio_stream",
+    "topics": "order_minio_stream",
 
     "s3.bucket.name": "electrical-warehouse",
     "s3.part.size": 5242880,
@@ -13,7 +13,9 @@
     "aws.access.key.id": "minioadmin",
     "aws.secret.access.key": "minioadmin",
 
-    "topics.dir": "bronze",
+    "topics.dir": "bronze/orders",
+    "directory.layout": "Default",
+    "path.format": "'year'=YYYY/'month'=MM/'day'=dd",
 
     "format.class": "io.confluent.connect.s3.format.parquet.ParquetFormat",
     "flush.size": "100",
@@ -23,8 +25,13 @@
     "key.converter": "org.apache.kafka.connect.storage.StringConverter",
 
     "value.converter": "org.apache.kafka.connect.json.JsonConverter",
-    "value.converter.schemas.enable": "true"
+    "value.converter.schemas.enable": "true",
 
-
+    "partitioner.class": "io.confluent.connect.storage.partitioner.TimeBasedPartitioner",
+    "partition.duration.ms": "86400000",
+    "locale": "en_US",
+    "timezone": "Asia/Ho_Chi_Minh",
+    "timestamp.extractor": "RecordField",
+    "timestamp.field": "order_date"
   }
 }

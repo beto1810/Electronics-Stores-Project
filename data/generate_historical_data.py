@@ -117,8 +117,8 @@ def main():
     """Main function to generate historical data"""
 
     # Define date range: September 2024 to December 2025
-    start_date = datetime(2024, 9, 1)
-    end_date = datetime(2025, 12, 31)
+    start_date = datetime(2024, 1, 1)
+    end_date = datetime(2025, 9, 30)
 
     # Generate orders and order items
     logger.info(f"Generating historical data from {start_date.strftime('%Y-%m-%d')} to {end_date.strftime('%Y-%m-%d')}")

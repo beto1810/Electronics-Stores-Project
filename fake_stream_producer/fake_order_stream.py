@@ -135,7 +135,7 @@ def producer_stream():
                                 {"field": "user_id", "type": "int32"},
                                 {"field": "store_id", "type": "int32"},
                                 {"field": "total_amount", "type": "float"},
-                                {"field": "order_date", "type": "string"}
+                                {"field": "order_date", "type": "int64", "logicalType": "timestamp-millis"}
                             ],
                             "optional": False,
                             "name": "orders"
@@ -145,7 +145,7 @@ def producer_stream():
                             "user_id": message["user_id"],
                             "store_id": message["store_id"],
                             "total_amount": message["total_amount"],
-                            "order_date": message["created_at"]
+                            "order_date": int(message["created_at"].timestamp() * 1000)
                         }
                         }
 
